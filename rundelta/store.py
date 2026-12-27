@@ -71,8 +71,9 @@ class History:
             raise ValueError(f"No baseline '{name}'. Run 'rundelta record' first.")
         return self.get(row[0])
 
-    def list_runs(self):
+    def list_runs(self, limit=None):
         return self.db.execute("""
             SELECT r.id, r.started, r.status, r.elapsed, r.command, b.name
             FROM runs AS r LEFT JOIN baselines AS b ON r.id=b.run_id ORDER BY r.id DESC
-        """)
+            LIMIT ?
+        """, (-1 if limit is None else limit,))

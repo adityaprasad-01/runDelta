@@ -20,6 +20,7 @@ class StoreTest(unittest.TestCase):
                 self.assertEqual(db.baseline("other")["id"], 5)
                 self.assertEqual(db.get(2)["status"], 1)
                 self.assertEqual(len(list(db.list_runs())), 5)
+                self.assertEqual([row[0] for row in db.list_runs(limit=2)], [5, 4])
                 with self.assertRaises(ValueError):
                     db.get(9)
                 with self.assertRaises(ValueError):

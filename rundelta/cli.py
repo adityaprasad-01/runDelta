@@ -34,7 +34,8 @@ def parse(args):
     record.add_argument("--watch", action="append", default=[], metavar="PATH",
                         help="output file or directory to snapshot (repeatable)")
     record.add_argument("--metrics", help="JSON file of named numeric results")
-    commands.add_parser("history", help="list saved runs")
+    history = commands.add_parser("history", help="list saved runs")
+    history.add_argument("--limit", type=int, metavar="N", help="show only the N newest runs")
     diff = commands.add_parser("diff", help="compare two saved run IDs without rerunning")
     diff.add_argument("before", type=int)
     diff.add_argument("after", type=int)
@@ -54,15 +55,17 @@ def parse(args):
         parser.error("unexpected or empty command after --")
     if not getattr(opts, "name", "default").strip():
         parser.error("baseline name cannot be empty")
+    if opts.action == "history" and opts.limit is not None and not 1 <= opts.limit < 2**63:
+        history.error("--limit must be a positive integer no greater than 9223372036854775807")
     limit = getattr(opts, "max_slowdown", None)
     if limit is not None and (limit < 0 or not math.isfinite(limit)):
         parser.error("--max-slowdown must be finite and nonnegative")
     return opts
 
 
-def show_history(db):
+def show_history(db, limit=None):
     print(" ID   Started (UTC)         Exit    Time   Baseline   Command")
-    for number, started, status, elapsed, argv, name in db.list_runs():
+    for number, started, status, elapsed, argv, name in db.list_runs(limit):
         print(f"{number:>3}   {started[:19]}  {status:>4}  {elapsed:6.3f}s  "
               f"{name or '-':10} {command_line(json.loads(argv))}")
 
@@ -103,7 +106,7 @@ def dispatch(opts, db):
     if getattr(opts, "html", None):
         check_report_path(opts.html)
     if opts.action == "history":
-        show_history(db)
+        show_history(db, opts.limit)
         return 0
     if opts.action == "diff":
         before, after = db.get(opts.before), db.get(opts.after)

@@ -82,6 +82,7 @@ rundelta compare --html report.html
 | `rundelta compare` | Run the baseline's saved command again in the current environment |
 | `rundelta compare -- PROGRAM ARGS` | Compare a different command against that baseline |
 | `rundelta history` | List saved run IDs, times, exit codes, baseline names and commands |
+| `rundelta history --limit 5` | Show only the five most recent runs, newest first |
 | `rundelta diff 1 3 --html review.html` | Compare two IDs from history without executing either command |
 
 Use `--name NAME` with both record and compare to maintain independent baselines. A new successful record moves the named baseline. Older runs remain in history. Comparisons and failed recordings leave the baseline in place.

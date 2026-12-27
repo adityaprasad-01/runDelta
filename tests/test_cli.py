@@ -48,6 +48,28 @@ class CliTest(unittest.TestCase):
         self.invoke("diff", "1", "1")
         self.assertFalse(ignore.exists())
 
+    def test_history_limit(self):
+        header = self.invoke("history", "--limit", "2").splitlines()
+        self.assertEqual(len(header), 1)
+        self.assertFalse(Path(".rundelta").exists())
+        for name in ("one", "two", "three"):
+            self.invoke("record", "--quiet", "--name", name, *self.command)
+        rows = self.invoke("history").splitlines()
+        self.assertEqual([row.split()[0] for row in rows[1:]], ["3", "2", "1"])
+        self.assertIn("three", rows[1])
+        self.assertIn("two", rows[2])
+        self.assertEqual(self.invoke("history", "--limit", "2").splitlines(), rows[:3])
+        self.assertEqual(self.invoke("history", "--limit", "5").splitlines(), rows)
+
+    def test_invalid_history_limit(self):
+        for limit in ("0", "-1", "1.5", "abc", str(2**63)):
+            error = io.StringIO()
+            with self.subTest(limit=limit), redirect_stderr(error):
+                with self.assertRaises(SystemExit) as result:
+                    main(["history", "--limit", limit])
+                self.assertEqual(result.exception.code, 2)
+                self.assertIn("--limit", error.getvalue())
+
     def test_failed_command(self):
         self.invoke("record", "--quiet", *self.command)
         self.invoke("record", "--quiet", "--", sys.executable, "-c", "exit(7)", code=7)
