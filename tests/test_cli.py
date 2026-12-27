@@ -5,6 +5,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from rundelta.cli import main
 from rundelta.store import History
@@ -24,6 +25,16 @@ class CliTest(unittest.TestCase):
             result = main(list(args))
         self.assertEqual(result, code, output.getvalue())
         return output.getvalue()
+
+    def test_version(self):
+        output = io.StringIO()
+        with patch("rundelta.cli.version", return_value="9.8.7") as lookup:
+            with redirect_stdout(output), self.assertRaises(SystemExit) as result:
+                main(["--version"])
+        lookup.assert_called_once_with("rundelta-cli")
+        self.assertEqual(result.exception.code, 0)
+        self.assertEqual(output.getvalue(), "rundelta 9.8.7\n")
+        self.assertEqual(list(Path.cwd().iterdir()), [])
 
     def test_replay_and_checks(self):
         self.invoke("compare", code=2)

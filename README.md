@@ -25,7 +25,7 @@ rundelta record -- python -c "print(1)"
 rundelta compare --html report.html -- python -c "print(2)"
 ```
 
-Open `report.html` to see the change from `1` to `2` in standard output. Run `rundelta --help` for all commands.
+Open `report.html` to see the change from `1` to `2` in standard output. Run `rundelta --help` for all commands or `rundelta --version` to check the installed version.
 
 [Orders demo](#try-it-with-the-included-example) · [Commands](#everyday-workflow) · [Automated checks](#automated-checks) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 

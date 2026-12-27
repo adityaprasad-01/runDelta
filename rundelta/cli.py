@@ -8,6 +8,7 @@ import shlex
 import sqlite3
 import subprocess
 import sys
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 from .artifacts import snapshot, validate
@@ -23,6 +24,11 @@ def command_line(argv):
 
 def parse(args):
     parser = argparse.ArgumentParser(prog="rundelta", description="Compare command executions.")
+    try:
+        release = version("rundelta-cli")
+    except PackageNotFoundError:
+        release = "unknown"
+    parser.add_argument("--version", action="version", version=f"%(prog)s {release}")
     commands = parser.add_subparsers(dest="action", required=True)
     suffix = " [options] -- PROGRAM [ARGS ...]"
     record = commands.add_parser("record", help="save a baseline", usage="%(prog)s" + suffix)
