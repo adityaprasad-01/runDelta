@@ -78,17 +78,26 @@ const entries = Array.from(document.querySelectorAll('details'));
 const search = document.querySelector('input');
 const button = document.querySelector('button');
 const empty = document.querySelector('#empty');
+function shouldExpand() {
+  return entries.some(el => !el.hidden && !el.open);
+}
+function updateButton() {
+  button.disabled = !empty.hidden;
+  button.textContent = shouldExpand() ? 'Expand all' : 'Collapse all';
+}
 function filter() {
   const query = search.value.toLowerCase();
   entries.forEach(el => {el.hidden = !el.textContent.toLowerCase().includes(query)});
   empty.hidden = entries.some(el => !el.hidden);
+  updateButton();
   empty.textContent = entries.length ? 'No matches for this filter.' : 'No output, file or exit differences.';
 }
+entries.forEach(el => el.addEventListener('toggle', updateButton));
 search.addEventListener('input', filter);
 button.addEventListener('click', () => {
-  const expand = button.textContent === 'Expand all';
+  const expand = shouldExpand();
   entries.forEach(el => {if (!el.hidden) el.open = expand});
-  button.textContent = expand ? 'Collapse all' : 'Expand all';
+  updateButton();
 });
 document.querySelector('#controls').hidden = !entries.length;
 filter();
