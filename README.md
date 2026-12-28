@@ -117,7 +117,18 @@ Use a deterministic command for output checks. Timestamps and random progress me
 | Invalid arguments, missing baseline or incomplete capture | 2 |
 | Program exits with an error during record or compare | Program exit code takes precedence over checks |
 
-Both checks also work with `diff`. Without checks, a read-only diff of two complete snapshots returns success even if the original commands failed.
+For a pull request, write a compact Markdown summary instead of sharing command arguments
+or captured output. It lists the numeric measurements (including custom metric names and
+values) and counts changed outputs, files and exit codes. Review the metric names and values
+before sharing. Keep the summary outside watched directories. An existing `.md` file is
+only replaced if it is a generated runDelta summary.
+
+```sh
+rundelta compare --markdown summary.md --fail-on-change
+rundelta diff 1 2 --markdown summary.md
+```
+
+A failing check still writes the summary. Both checks also work with `diff`. Without checks, a read-only diff of two complete snapshots returns success even if the original commands failed.
 
 ## Storage and measurement limits
 

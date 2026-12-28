@@ -78,6 +78,78 @@ class CliTest(unittest.TestCase):
         self.invoke("diff", "1", "2", "--html", "other.html", code=2)
         self.assertEqual(Path("other.html").read_text(), "unrelated")
 
+    def test_markdown_comparison_and_privacy(self):
+        result_path = Path("private-filename.txt")
+        result_path.write_text("private file contents")
+        self.invoke("record", "--quiet", "--watch", str(result_path), *self.command)
+        result_path.unlink()
+        path = Path("summary.md")
+        self.invoke("compare", "--quiet", "--markdown", str(path), "--fail-on-change",
+                    "--", sys.executable, "-c", "print('private command argument')", code=1)
+        summary = path.read_text(encoding="utf-8")
+        self.assertIn("Run #1", summary)
+        self.assertIn("Run #2", summary)
+        self.assertIn("| Measurement | Before | After | Change |", summary)
+        self.assertIn("Output changes: 1; file changes: 1; exit changes: 0.", summary)
+        for private in ("private command argument", "private file contents", str(result_path),
+                        sys.executable):
+            self.assertNotIn(private, summary)
+        self.invoke("compare", "--quiet", "--markdown", str(path),
+                    "--", sys.executable, "-c", "exit(7)", code=7)
+        self.assertIn("exit changes: 1", path.read_text(encoding="utf-8"))
+
+    def test_markdown_measurements_and_names(self):
+        self.invoke("record", "--quiet", *self.command)
+        with History() as db:
+            baseline = db.get(1)
+            name = "débit|<em>\r\n*rate* [x](url) `tick`"
+            before = dict(baseline, elapsed=1, cpu=None, peak=1048576,
+                          metrics={name: 2, "removed": 1})
+            after = dict(baseline, elapsed=1.25, cpu=0, peak=2097152,
+                         metrics={name: 5, "added": 7})
+            ids = [str(db.save(run)) for run in (before, after)]
+        path = Path("summary.md")
+        self.invoke("diff", *ids, "--markdown", str(path), "--max-slowdown", "10", code=1)
+        summary = path.read_text(encoding="utf-8")
+        self.assertIn("| Wall time | 1.000 s | 1.250 s | +25.0% |", summary)
+        self.assertIn("| CPU time | n/a | 0.000 s | n/a |", summary)
+        self.assertIn("| Peak RSS | 1.000 MiB | 2.000 MiB | +100.0% |", summary)
+        self.assertIn("| removed | 1 | n/a | n/a |", summary)
+        self.assertIn("| added | n/a | 7 | n/a |", summary)
+        row, = [line for line in summary.splitlines() if "débit" in line]
+        self.assertEqual(row.count("|"), 5)
+        self.assertTrue(row.endswith("| 2 | 5 | +3 |"))
+        self.assertNotIn("<em>", row)
+        self.assertNotIn("*rate*", row)
+        self.assertNotIn("[x](url)", row)
+        self.assertNotIn("`tick`", row)
+
+    def test_markdown_preserves_unrelated_file_before_running(self):
+        self.invoke("record", "--quiet", *self.command)
+        existing = Path("notes.md")
+        existing.write_text("# My notes")
+        output = self.invoke("compare", "--quiet", "--markdown", str(existing),
+                             "--", sys.executable, "-c",
+                             "from pathlib import Path; Path('ran').touch()", code=2)
+        self.assertIn("Refusing to overwrite", output)
+        self.assertEqual(existing.read_text(), "# My notes")
+        self.assertFalse(Path("ran").exists())
+        self.invoke("diff", "1", "1", "--markdown", "summary.txt", code=2)
+        self.assertFalse(Path("summary.txt").exists())
+
+    def test_markdown_refuses_symbolic_link(self):
+        self.invoke("record", "--quiet", *self.command)
+        self.invoke("diff", "1", "1", "--markdown", "generated.md")
+        target = Path("generated.md")
+        original = target.read_bytes()
+        try:
+            Path("link.md").symlink_to(target)
+        except OSError:
+            self.skipTest("symlink unavailable")
+        output = self.invoke("diff", "1", "1", "--markdown", "link.md", code=2)
+        self.assertIn("symbolic link", output)
+        self.assertEqual(target.read_bytes(), original)
+
     def test_metric_gate_and_timing(self):
         path = Path("metrics.json")
         path.write_text('{"loss": 1}')
