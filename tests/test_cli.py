@@ -81,6 +81,32 @@ class CliTest(unittest.TestCase):
                 self.assertEqual(result.exception.code, 2)
                 self.assertIn("--limit", error.getvalue())
 
+    def test_invalid_diff_ids(self):
+        for position in (0, 1):
+            for invalid in ("0", "-1", str(2**63), "1.5", "abc"):
+                ids = ["1", "1"]
+                ids[position] = invalid
+                error = io.StringIO()
+                with self.subTest(position=position, invalid=invalid), redirect_stderr(error):
+                    with patch("rundelta.cli.History", wraps=History) as history:
+                        with self.assertRaises(SystemExit) as result:
+                            main(["diff", *ids])
+                        self.assertEqual(result.exception.code, 2)
+                        history.assert_not_called()
+                    self.assertIn(("before", "after")[position], error.getvalue())
+                    self.assertEqual(list(Path.cwd().iterdir()), [])
+
+    def test_diff_id_boundary_and_missing_run(self):
+        maximum = str(2**63 - 1)
+        self.assertIn(f"No run #{maximum} in this directory.",
+                      self.invoke("diff", maximum, "1", code=2))
+        self.assertEqual(list(Path.cwd().iterdir()), [])
+        self.invoke("record", "--quiet", *self.command)
+        self.assertIn(f"No run #{maximum} in this directory.",
+                      self.invoke("diff", "1", maximum, code=2))
+        self.assertIn("No run #2 in this directory.",
+                      self.invoke("diff", "1", "2", code=2))
+
     def test_failed_command(self):
         self.invoke("record", "--quiet", *self.command)
         self.invoke("record", "--quiet", "--", sys.executable, "-c", "exit(7)", code=7)

@@ -65,6 +65,10 @@ def parse(args):
         parser.error("baseline name cannot be empty")
     if opts.action == "history" and opts.limit is not None and not 1 <= opts.limit < 2**63:
         history.error("--limit must be a positive integer no greater than 9223372036854775807")
+    if opts.action == "diff":
+        for name in ("before", "after"):
+            if not 1 <= getattr(opts, name) < 2**63:
+                diff.error(f"{name} must be a positive integer no greater than 9223372036854775807")
     limit = getattr(opts, "max_slowdown", None)
     if limit is not None and (limit < 0 or not math.isfinite(limit)):
         parser.error("--max-slowdown must be finite and nonnegative")
