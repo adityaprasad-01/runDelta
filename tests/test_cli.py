@@ -231,3 +231,28 @@ class CliTest(unittest.TestCase):
             db.save(run)
         self.invoke("diff", "1", "3", "--max-slowdown", "99", code=1)
         self.invoke("diff", "1", "3", "--max-slowdown", "100")
+
+
+class CsvDiffTest(unittest.TestCase):
+    def test_csv_handling_edge_cases(self):
+        old_csv = 'col1,col2\n"line1\nline2",val2\n'
+        new_csv = 'col1,col2\n"line1\nline2",val3\n'
+        before = dict(errors=[], status=0, streams={}, files={"./data.csv": {"size": len(old_csv), "digest": "a", "text": old_csv, "truncated": False}})
+        after = dict(errors=[], status=0, streams={}, files={"./data.csv": {"size": len(new_csv), "digest": "b", "text": new_csv, "truncated": False}})
+        diffs = changes(before, after)
+        self.assertEqual(len(diffs), 1)
+        self.assertIn('+"[\"line1\\nline2\", \"val3\"]"', diffs[0].detail)
+
+        old_csv_comma = 'a,b\n"hello, \"world\"",1\n'
+        new_csv_comma = 'a,b\n"hello, \"world\"",2\n'
+        before_comma = dict(errors=[], status=0, streams={}, files={"./data.csv": {"size": len(old_csv_comma), "digest": "a", "text": old_csv_comma, "truncated": False}})
+        after_comma = dict(errors=[], status=0, streams={}, files={"./data.csv": {"size": len(new_csv_comma), "digest": "b", "text": new_csv_comma, "truncated": False}})
+        diffs_comma = changes(before_comma, after_comma)
+        self.assertEqual(len(diffs_comma), 1)
+        self.assertIn('+"[\"hello, \\\"world\\\"", \"2\"]"', diffs_comma[0].detail)
+
+        malformed_csv = 'a,b\n"unclosed quote\n'
+        before_malformed = dict(errors=[], status=0, streams={}, files={"./data.csv": {"size": len(malformed_csv), "digest": "a", "text": malformed_csv, "truncated": False}})
+        after_malformed = dict(errors=[], status=0, streams={}, files={"./data.csv": {"size": len(malformed_csv), "digest": "a", "text": malformed_csv, "truncated": False}})
+        diffs_malformed = changes(before_malformed, after_malformed)
+        self.assertEqual(len(diffs_malformed), 0)
