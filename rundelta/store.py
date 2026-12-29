@@ -68,7 +68,8 @@ class History:
     def baseline(self, name):
         row = self.db.execute("SELECT run_id FROM baselines WHERE name=?", (name,)).fetchone()
         if not row:
-            raise ValueError(f"No baseline '{name}'. Run 'rundelta record' first.")
+            flag = f" --name {name!r}" if name != "default" else ""
+            raise ValueError(f"No baseline '{name}'. Run 'rundelta record{flag}' first.")
         return self.get(row[0])
 
     def list_runs(self, limit=None):
