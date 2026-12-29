@@ -7,6 +7,8 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+INLINE_DIFF_LIMIT = 16_384
+
 
 @dataclass
 class Change:
@@ -47,7 +49,10 @@ def describe(name, old, new):
     if len(left) + len(right) > 5000:
         return note + " (too many lines for inline diff)"
     lines = difflib.unified_diff(left, right, "before", "after", n=2, lineterm="")
-    return note + "\n" + "\n".join(lines)[:16384]
+    diff = "\n".join(lines)
+    if len(diff) > INLINE_DIFF_LIMIT:
+        note += f" (inline diff truncated at {INLINE_DIFF_LIMIT:,} characters)"
+    return note + "\n" + diff[:INLINE_DIFF_LIMIT]
 
 
 def changes(before, after):

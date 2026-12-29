@@ -111,6 +111,21 @@ class CliTest(unittest.TestCase):
         self.invoke("diff", "1", "2", "--html", "other.html", code=2)
         self.assertEqual(Path("other.html").read_text(), "unrelated")
 
+    def test_inline_diff_truncation_notice_in_terminal_and_html(self):
+        result = Path("result.txt")
+        result.write_text("before\n", encoding="utf-8")
+        self.invoke("record", "--quiet", "--watch", str(result), *self.command)
+        result.write_text("after\n" * 20 + "x" * 17_000, encoding="utf-8")
+        output = self.invoke("compare", "--quiet", "--html", "view.html")
+        report = Path("view.html").read_text(encoding="utf-8")
+        notice = "inline diff truncated at 16,384 characters"
+        summary = next(line for line in output.splitlines() if "./result.txt" in line)
+        self.assertIn("changed", summary)
+        self.assertIn(notice, summary)
+        self.assertIn(notice, report)
+        self.assertNotIn("first 32 KiB shown", report)
+        self.assertIn(notice, self.invoke("diff", "1", "2", "--fail-on-change", code=1))
+
     def test_html_measurement_legend_follows_comparison_order(self):
         self.invoke("record", "--quiet", *self.command)
         self.invoke("compare", "--quiet", *self.command)
