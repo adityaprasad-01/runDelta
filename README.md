@@ -69,6 +69,8 @@ Open `report.html` in your browser. Expand `stdout` and `metrics.json` to inspec
 
 ## Everyday workflow
 
+Already have both runs? [Compare saved runs with `rundelta diff`](docs/saved-runs.md) without rerunning either command.
+
 To check a refactor, record the current version of your own command. After editing the code, use `compare` to rerun it with the same arguments.
 
 ```sh
