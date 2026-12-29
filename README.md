@@ -166,6 +166,8 @@ runDelta stores SQLite history in `.rundelta/` under the current directory. The 
 - Wall time includes process startup and excludes artifact scanning. runDelta samples CPU time and resident memory across the visible process tree at roughly 25 ms intervals. Short-lived children and memory spikes may be missed. Shared memory may count more than once. Missing samples display as `n/a`.
 - Each run is one observation. Repeat measurements under similar conditions before drawing performance conclusions. Prefer noninteractive commands that wait for their children to finish.
 
+For a worked example of comparing saved runs, including JSON key-order-only changes and `--fail-on-change`, see [Compare saved runs without rerunning](docs/saved-runs.md).
+
 ## Development
 
 To work on the source code, run these commands from the repository root in a separate virtual environment.
