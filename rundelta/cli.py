@@ -73,9 +73,13 @@ def parse(args):
 
 def show_history(db, limit=None):
     print(" ID   Started (UTC)         Exit    Time   Baseline   Command")
+    has_runs = False
     for number, started, status, elapsed, argv, name in db.list_runs(limit):
+        has_runs = True
         print(f"{number:>3}   {started[:19]}  {status:>4}  {elapsed:6.3f}s  "
               f"{name or '-':10} {command_line(json.loads(argv))}")
+    if not has_runs:
+        print("No runs here yet. Try rundelta record -- python --version", file=sys.stderr)
 
 
 def show_diff(opts, before, after):

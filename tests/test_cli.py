@@ -48,6 +48,24 @@ class CliTest(unittest.TestCase):
         self.assertIn("second", self.invoke("diff", "1", "3"))
         self.assertIn("first", self.invoke("history"))
 
+    def test_empty_history_keeps_hint_off_stdout(self):
+        for args in (["history"], ["history", "--limit", "2"], ["history", "--limit", "5"]):
+            with self.subTest(args=args):
+                out, err = io.StringIO(), io.StringIO()
+                with redirect_stdout(out), redirect_stderr(err):
+                    self.assertEqual(main(args), 0)
+                self.assertEqual(out.getvalue(), " ID   Started (UTC)         Exit    Time   Baseline   Command\n")
+                self.assertEqual(err.getvalue(), "No runs here yet. Try rundelta record -- python --version\n")
+                self.assertFalse(Path(".rundelta").exists())
+
+    def test_saved_history_needs_no_hint(self):
+        self.invoke("record", "--quiet", *self.command)
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            self.assertEqual(main(["history"]), 0)
+        self.assertIn("first", out.getvalue())
+        self.assertEqual(err.getvalue(), "")
+
     def test_read_commands_leave_history_directory_alone(self):
         self.invoke("history")
         self.invoke("diff", "1", "2", code=2)
@@ -60,9 +78,6 @@ class CliTest(unittest.TestCase):
         self.assertFalse(ignore.exists())
 
     def test_history_limit(self):
-        header = self.invoke("history", "--limit", "2").splitlines()
-        self.assertEqual(len(header), 1)
-        self.assertFalse(Path(".rundelta").exists())
         for name in ("one", "two", "three"):
             self.invoke("record", "--quiet", "--name", name, *self.command)
         rows = self.invoke("history").splitlines()
