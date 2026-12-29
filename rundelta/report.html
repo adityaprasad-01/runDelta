@@ -65,8 +65,8 @@ footer{font-size:13px;padding-top:18px;margin-top:32px}
 <h1>Run #$left <span>→</span> Run #$right</h1>
 $warnings
 <div class="runs">$runs</div>
-<div class="tools"><h2>Measurements</h2><small>Top bar: Before (gray). Bottom bar: After (purple).</small></div>
-<section><table>
+<div class="tools"><h2 id="measurements-heading">Measurements</h2><small>Top bar: Before (gray). Bottom bar: After (purple).</small></div>
+<section><table aria-labelledby="measurements-heading">
 <thead><tr><th>Metric</th><th class="bars">Relative magnitude</th><th>Before</th><th>After</th><th>Change</th></tr></thead>
 <tbody>$rows</tbody></table></section>
 <div class="tools"><h2>Output, file &amp; exit changes ($count)</h2>

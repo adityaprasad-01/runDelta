@@ -24,6 +24,11 @@ class ReportControlsTest(unittest.TestCase):
         details = "".join(f"<details><summary>{name}</summary></details>" for name in names)
         self.page.set_content(Template(template.read_text(encoding="utf-8")).safe_substitute(details=details))
 
+    def test_measurements_table_has_accessible_name(self):
+        self.render()
+        table = self.page.get_by_role("table", name="Measurements", exact=True)
+        self.assertTrue(table.is_visible())
+
     def test_filtered_changes(self):
         self.render("stdout", "stderr")
         button = self.page.get_by_role("button")
