@@ -111,6 +111,21 @@ class CliTest(unittest.TestCase):
         self.invoke("diff", "1", "2", "--html", "other.html", code=2)
         self.assertEqual(Path("other.html").read_text(), "unrelated")
 
+    def test_report_measurement_legend_follows_argument_order(self):
+        self.invoke("record", "--quiet", *self.command)
+        with History() as db:
+            first = db.get(1)
+            second_id = str(db.save(dict(first, elapsed=first["elapsed"] * 2)))
+        for before, after in (("1", second_id), (second_id, "1")):
+            with self.subTest(before=before, after=after):
+                self.invoke("diff", before, after, "--html", "view.html")
+                report = Path("view.html").read_text(encoding="utf-8")
+                self.assertIn("Top bar (gray): Before. Bottom bar (purple): After.", report)
+                self.assertIn(f"Before &nbsp; #{before}", report)
+                self.assertIn(f"After &nbsp; #{after}", report)
+                self.assertNotIn("earlier run", report)
+                self.assertNotIn("later run", report)
+
     def test_markdown_comparison_and_privacy(self):
         result_path = Path("private-filename.txt")
         result_path.write_text("private file contents")
