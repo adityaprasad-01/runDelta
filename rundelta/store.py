@@ -77,3 +77,9 @@ class History:
             FROM runs AS r LEFT JOIN baselines AS b ON r.id=b.run_id ORDER BY r.id DESC
             LIMIT ?
         """, (-1 if limit is None else limit,))
+
+    def list_baselines(self):
+        return self.db.execute("""
+            SELECT b.name, b.run_id
+            FROM baselines AS b ORDER BY b.name ASC
+        """)

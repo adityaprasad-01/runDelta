@@ -42,6 +42,9 @@ def parse(args):
     record.add_argument("--metrics", help="JSON file of named numeric results")
     history = commands.add_parser("history", help="list saved runs")
     history.add_argument("--limit", type=int, metavar="N", help="show only the N newest runs")
+    baselines = commands.add_parser(
+        "baselines", help="list saved baselines"
+    )
     diff = commands.add_parser("diff", help="compare two saved run IDs without rerunning")
     diff.add_argument("before", type=int)
     diff.add_argument("after", type=int)
@@ -76,6 +79,16 @@ def show_history(db, limit=None):
     for number, started, status, elapsed, argv, name in db.list_runs(limit):
         print(f"{number:>3}   {started[:19]}  {status:>4}  {elapsed:6.3f}s  "
               f"{name or '-':10} {command_line(json.loads(argv))}")
+
+
+def show_baselines(db):
+    rows = list(db.list_baselines())
+    if not rows:
+        print("No baselines saved in this directory.")
+        return
+    print(" Baseline   Run ID")
+    for name, run_id in rows:
+        print(f"{name:<10}  #{run_id}")
 
 
 def show_diff(opts, before, after):
@@ -121,6 +134,9 @@ def dispatch(opts, db):
     if opts.action == "history":
         show_history(db, opts.limit)
         return 0
+    if opts.action == "baselines":
+        show_baselines(db)
+        return 0
     if opts.action == "diff":
         before, after = db.get(opts.before), db.get(opts.after)
         result = show_diff(opts, before, after)
@@ -164,7 +180,7 @@ def main(args=None):
     if hasattr(sys.stdout, "reconfigure") and sys.stdout.errors == "strict":
         sys.stdout.reconfigure(errors="backslashreplace")
     try:
-        with History(read_only=opts.action in ("history", "diff")) as db:
+        with History(read_only=opts.action in ("history", "baselines", "diff")) as db:
             return dispatch(opts, db)
     except (OSError, ValueError, sqlite3.Error, OverflowError) as exc:
         print(f"rundelta: {exc}", file=sys.stderr)
