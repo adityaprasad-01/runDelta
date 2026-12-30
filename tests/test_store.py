@@ -25,3 +25,29 @@ class StoreTest(unittest.TestCase):
                     db.get(9)
                 with self.assertRaises(ValueError):
                     db.baseline("missing")
+
+    def test_missing_default_baseline_hint(self):
+        with TemporaryDirectory() as temp:
+            with History(Path(temp)) as db:
+                with self.assertRaises(ValueError) as caught:
+                    db.baseline("default")
+            self.assertIn("rundelta record -- your_command", str(caught.exception))
+
+    def test_missing_named_baseline_hint(self):
+        with TemporaryDirectory() as temp:
+            with History(Path(temp)) as db:
+                with self.assertRaises(ValueError) as caught:
+                    db.baseline("demo")
+            message = str(caught.exception)
+            self.assertIn("'demo'", message)
+            self.assertIn("--name demo", message)
+            self.assertIn("rundelta record", message)
+
+    def test_missing_baseline_with_spaces_is_shell_quoted(self):
+        with TemporaryDirectory() as temp:
+            with History(Path(temp)) as db:
+                with self.assertRaises(ValueError) as caught:
+                    db.baseline("my demo")
+            message = str(caught.exception)
+            self.assertIn("'my demo'", message)
+            self.assertIn("--name 'my demo'", message)
