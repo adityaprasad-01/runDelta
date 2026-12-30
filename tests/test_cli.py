@@ -287,3 +287,30 @@ class CliTest(unittest.TestCase):
             db.save(run)
         self.invoke("diff", "1", "3", "--max-slowdown", "99", code=1)
         self.invoke("diff", "1", "3", "--max-slowdown", "100")
+
+    def test_missing_baseline_recovery_workflow(self):
+        # Attempt to compare against a missing named baseline.
+        output = self.invoke(
+            "compare", "--name", "my demo", *self.command, code=2
+        )
+
+        # The child command was not executed: no runs were saved.
+        with History() as db:
+            self.assertEqual(len(list(db.list_runs())), 0)
+
+        # The error message includes a directly-runnable recovery command
+        # that preserves the baseline name and double-quotes names with spaces.
+        self.assertIn(
+            'rundelta record --name "my demo" -- python --version', output
+        )
+
+        # Follow the suggested recovery command to record the baseline.
+        self.invoke(
+            "record", "--name", "my demo", "--quiet",
+            "--", sys.executable, "--version"
+        )
+
+        # Compare against the newly recorded baseline succeeds.
+        self.invoke(
+            "compare", "--name", "my demo", "--quiet", *self.command
+        )

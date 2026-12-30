@@ -1,7 +1,6 @@
 """Project-local run history. Each row is an immutable snapshot."""
 
 import json
-import shlex
 import sqlite3
 from pathlib import Path
 
@@ -69,13 +68,13 @@ class History:
     def baseline(self, name):
         row = self.db.execute("SELECT run_id FROM baselines WHERE name=?", (name,)).fetchone()
         if not row:
-            quoted = shlex.quote(name)
             if name == "default":
                 raise ValueError(
-                    f"No baseline '{name}'. Create it with: rundelta record -- your_command"
+                    f"No baseline '{name}'. Create it with: rundelta record -- python --version"
                 )
+            quoted = f'"{name}"' if " " in name else name
             raise ValueError(
-                f"No baseline '{name}'. Create it with: rundelta record --name {quoted} -- your_command"
+                f"No baseline '{name}'. Create it with: rundelta record --name {quoted} -- python --version"
             )
         return self.get(row[0])
 
