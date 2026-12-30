@@ -223,6 +223,46 @@ sharing. Keep the summary outside watched directories. Only `.json` files are
 accepted, and an existing file is replaced only if it has the runDelta summary
 format marker and the supported schema version. Symbolic links are rejected.
 
+## Repeated benchmarks
+
+A single execution can be noisy. Run an explicit benchmark series to compare
+median wall times across repeated executions.
+
+```sh
+rundelta benchmark --warmup 1 --runs 5 -- python --version
+rundelta benchmark --warmup 1 --runs 5 -- python --version
+rundelta history --benchmarks --limit 2
+rundelta diff B1 B2
+```
+
+The first command runs the program **six times**: one discarded warmup and
+five measured executions. `--runs` is required and positive; `--warmup`
+defaults to zero. runDelta prints the total count and a warning before the
+first launch. Use only safe, repeatable commands, preferably in a disposable
+directory. All executions share the same working directory, and any files
+written by the program remain in place.
+
+A completed series prints measured wall times, the median of the unrounded
+measurements and the observed minimum and maximum. With one sample the
+median is its wall time and the spread is unavailable. Child output is
+captured without streaming, but the series stores only the command,
+counts, timings and outcome; watched-file snapshots and custom metrics
+are not part of benchmark series.
+
+The first failed warmup or measurement stops the series. It is saved as
+incomplete without a median, and returns the child exit code, 2 for
+launch/capture errors, or 130 if interrupted. There are no automatic retries.
+
+Benchmark history is separate from normal run history and uses IDs such as
+`B1` and `B2`; it never replaces named baselines. Existing `record` and
+`compare` commands remain single-run. The history and diff commands do not
+re-execute programs. Benchmark diffs show both commands, their counts, the
+median change and observed ranges, warning if commands or counts differ.
+They reject incomplete series, mixed run/benchmark IDs and report or
+comparison-check options (including `--json` and `--max-slowdown`).
+When the earlier median is zero, the change is an absolute time difference
+instead of a percentage. See the [benchmark design](docs/benchmarks.md).
+
 ## Storage and measurement limits
 
 runDelta stores SQLite history in `.rundelta/` under the current directory. The database includes command arguments, Git HEAD when available, output previews, watched file previews and custom metrics. A Git revision does not capture uncommitted changes. Only replay commands from trusted histories. Review reports before sharing them, as commands and output may contain private data.

@@ -32,6 +32,10 @@ class History:
                 elapsed REAL NOT NULL,
                 snapshot TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS benchmarks (
+                id INTEGER PRIMARY KEY,
+                snapshot TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS baselines (
                 name TEXT PRIMARY KEY,
                 run_id INTEGER NOT NULL REFERENCES runs(id)
@@ -77,3 +81,30 @@ class History:
             FROM runs AS r LEFT JOIN baselines AS b ON r.id=b.run_id ORDER BY r.id DESC
             LIMIT ?
         """, (-1 if limit is None else limit,))
+
+
+    def _has_benchmarks(self):
+        # A read-only history created before benchmarks has no series table yet.
+        return self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                               "AND name='benchmarks'").fetchone() is not None
+
+    def save_benchmark(self, series):
+        with self.db:
+            cursor = self.db.execute("INSERT INTO benchmarks(snapshot) VALUES (?)",
+                                     (json.dumps(series, allow_nan=False),))
+        return cursor.lastrowid
+
+    def get_benchmark(self, series_id):
+        if self._has_benchmarks():
+            row = self.db.execute("SELECT snapshot FROM benchmarks WHERE id=?",
+                                  (series_id,)).fetchone()
+            if row:
+                return dict(json.loads(row[0]), id=series_id)
+        raise ValueError(f"No benchmark B{series_id} in this directory.")
+
+    def list_benchmarks(self, limit=None):
+        if self._has_benchmarks():
+            for number, snapshot in self.db.execute("""
+                SELECT id, snapshot FROM benchmarks ORDER BY id DESC LIMIT ?
+                """, (-1 if limit is None else limit,)):
+                yield dict(json.loads(snapshot), id=number)

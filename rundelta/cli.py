@@ -12,6 +12,7 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 from .artifacts import snapshot, validate
+from .benchmark import collect, spread, statistics
 from .compare import changes, delta, measurements, value
 from .report import check_json_path, check_report_path, write_json, write_markdown, write_report
 from .runner import execute
@@ -44,10 +45,17 @@ def parse(args):
                         help="output file or directory to snapshot (repeatable)")
     record.add_argument("--metrics", help="JSON file of named numeric results")
     history = commands.add_parser("history", help="list saved runs")
-    history.add_argument("--limit", type=int, metavar="N", help="show only the N newest runs")
-    diff = commands.add_parser("diff", help="compare two saved run IDs without rerunning")
-    diff.add_argument("before", type=int)
-    diff.add_argument("after", type=int)
+    history.add_argument("--limit", type=int, metavar="N", help="show only the N newest entries")
+    history.add_argument("--benchmarks", action="store_true", help="list saved benchmark series")
+    benchmark = commands.add_parser("benchmark", help="measure repeated executions explicitly",
+                                    usage="%(prog)s --runs N [--warmup N] -- PROGRAM [ARGS ...]")
+    benchmark.add_argument("--runs", type=int, required=True, metavar="N",
+                           help="number of measured executions (positive)")
+    benchmark.add_argument("--warmup", type=int, default=0, metavar="N",
+                           help="number of discarded warmups (default: 0)")
+    diff = commands.add_parser("diff", help="compare saved runs or benchmark series without rerunning")
+    diff.add_argument("before")
+    diff.add_argument("after")
     for sub in (compare, diff):
         sub.add_argument("--color", choices=("auto", "always", "never"), default="auto",
                          help="color comparison output (default: auto, respects NO_COLOR)")
@@ -64,18 +72,42 @@ def parse(args):
     split = args.index("--") if "--" in args else len(args)
     opts = parser.parse_args(args[:split])
     opts.argv = args[split + 1:]
-    if opts.action == "record" and not opts.argv:
-        parser.error("record requires a command after --")
-    if split < len(args) and (not opts.argv or opts.action not in ("record", "compare")):
+    if opts.action in ("record", "benchmark") and not opts.argv:
+        parser.error(f"{opts.action} requires a command after --")
+    if split < len(args) and (not opts.argv or opts.action not in ("record", "compare", "benchmark")):
         parser.error("unexpected or empty command after --")
     if not getattr(opts, "name", "default").strip():
         parser.error("baseline name cannot be empty")
     if opts.action == "history" and opts.limit is not None and not 1 <= opts.limit < 2**63:
         history.error("--limit must be a positive integer no greater than 9223372036854775807")
+    if opts.action == "benchmark":
+        if opts.runs < 1:
+            benchmark.error("--runs must be positive")
+        if opts.warmup < 0:
+            benchmark.error("--warmup must be nonnegative")
     if opts.action == "diff":
+        kinds = []
         for name in ("before", "after"):
-            if not 1 <= getattr(opts, name) < 2**63:
-                diff.error(f"{name} must be a positive integer no greater than 9223372036854775807")
+            raw = getattr(opts, name)
+            is_series = raw.startswith("B")
+            token = raw[1:] if is_series else raw
+            try:
+                if is_series and (not token.isascii() or not token.isdecimal()):
+                    raise ValueError
+                number = int(token)
+            except ValueError:
+                number = 0
+            if not 1 <= number < 2**63:
+                diff.error(f"{name} must be a positive integer run ID or benchmark ID (e.g. B1), "
+                           "no greater than 9223372036854775807")
+            setattr(opts, name, number)
+            kinds.append(is_series)
+        if kinds[0] != kinds[1]:
+            diff.error("cannot mix run IDs and benchmark IDs")
+        opts.benchmark_diff = kinds[0]
+        if opts.benchmark_diff and (opts.html or opts.markdown or opts.json or opts.fail_on_change
+                                    or opts.max_slowdown is not None or opts.color != "auto"):
+            diff.error("report, color and comparison-check options are not supported for benchmark series")
     limit = getattr(opts, "max_slowdown", None)
     if limit is not None and (limit < 0 or not math.isfinite(limit)):
         parser.error("--max-slowdown must be finite and nonnegative")
@@ -91,6 +123,60 @@ def show_history(db, limit=None):
               f"{name or '-':10} {command_line(json.loads(argv))}")
     if not has_runs:
         print("No runs here yet. Try rundelta record -- python --version", file=sys.stderr)
+
+
+def run_benchmark(opts, db):
+    total = opts.warmup + opts.runs
+    print(f"Will run {command_line(opts.argv)} {total} times "
+          f"({opts.warmup} warmup + {opts.runs} measured).", flush=True)
+    print("All executions share this directory and may overwrite files.", flush=True)
+    series = collect(opts.argv, opts.warmup, opts.runs, execute)
+    number = db.save_benchmark(series)
+    if series["failure"]:
+        failure = series["failure"]
+        count = opts.warmup if failure["phase"] == "warmup" else opts.runs
+        print(f"{failure['phase'].capitalize()} run {failure['index']} of {count} failed "
+              f"({failure['error']}). Stopped after {failure['attempts']} execution attempts.",
+              file=sys.stderr)
+        print(f"Saved B{number}  incomplete ({len(series['samples'])} successful measurements)")
+    else:
+        samples = "  ".join(f"{sample:.3f}" for sample in series["samples"])
+        middle, _, _ = statistics(series)
+        print(f"Measured wall times: {samples} s")
+        print(f"Saved B{number}  median {middle:.3f} s  {spread(series)}")
+    return series["status"]
+
+
+def show_benchmark_history(db, limit=None):
+    print(" ID   Started (UTC)         Status     Samples   Median       Command")
+    has_series = False
+    for series in db.list_benchmarks(limit):
+        has_series = True
+        complete = not series["failure"]
+        middle = f"{statistics(series)[0]:.3f} s" if complete else "n/a"
+        status = "complete" if complete else "incomplete"
+        count = f"{len(series['samples'])}/{series['runs']}"
+        print(f"B{series['id']:<4} {series['started'][:19]}  {status:10} {count:>9}  "
+              f"{middle:>10}   {command_line(series['argv'])}")
+    if not has_series:
+        print("No benchmarks here yet. Try rundelta benchmark --runs 3 -- python --version",
+              file=sys.stderr)
+
+
+def show_benchmark_diff(before, after):
+    if before["failure"] or after["failure"]:
+        raise ValueError("Cannot compare incomplete benchmark series")
+    for series in (before, after):
+        print(f"B{series['id']}  {command_line(series['argv'])} "
+              f"({series['warmup']} warmup + {series['runs']} measured)")
+    old, _, _ = statistics(before)
+    new, _, _ = statistics(after)
+    print(f"Median wall time: {value(old, 's')} -> {value(new, 's')} ({delta(old, new, 's')})")
+    print(f"Before: {spread(before)}")
+    print(f"After:  {spread(after)}")
+    if any(before[key] != after[key] for key in ("argv", "warmup", "runs")):
+        print("Warning: these benchmarks used different commands or counts.", file=sys.stderr)
+    return 0
 
 
 def show_diff(opts, before, after):
@@ -150,9 +236,16 @@ def dispatch(opts, db):
     if getattr(opts, "json", None):
         check_json_path(opts.json)
     if opts.action == "history":
-        show_history(db, opts.limit)
+        if opts.benchmarks:
+            show_benchmark_history(db, opts.limit)
+        else:
+            show_history(db, opts.limit)
         return 0
+    if opts.action == "benchmark":
+        return run_benchmark(opts, db)
     if opts.action == "diff":
+        if opts.benchmark_diff:
+            return show_benchmark_diff(db.get_benchmark(opts.before), db.get_benchmark(opts.after))
         before, after = db.get(opts.before), db.get(opts.after)
         result = show_diff(opts, before, after)
         if before["errors"] or after["errors"]:
