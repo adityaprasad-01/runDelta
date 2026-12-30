@@ -160,6 +160,56 @@ Check above the table for warnings about incomplete capture or different watch l
 
 A failing check still writes the summary. Both `--fail-on-change` and `--max-slowdown` also work with `diff`. Without checks, a read-only diff of two complete snapshots returns success even if the original commands failed.
 
+## JSON summaries for CI
+
+Use `--json` to export a versioned, machine-readable summary without parsing the
+terminal table. Both commands can also write HTML and Markdown reports, and a
+failing comparison check still writes the JSON summary.
+
+```sh
+rundelta compare --json results.json --fail-on-change
+rundelta diff 1 2 --json results.json
+```
+
+Version 1 has this structure (illustrative values):
+
+```json
+{
+  "schema_version": 1,
+  "format": "rundelta-summary",
+  "before": {"run_id": 1, "exit_code": 0},
+  "after": {"run_id": 2, "exit_code": 0},
+  "measurements": {
+    "wall_time": {"unit": "s", "before": 2.0, "after": 1.5, "delta": -0.5, "delta_percent": -25.0},
+    "cpu_time": {"unit": "s", "before": null, "after": 0.3, "delta": null, "delta_percent": null},
+    "peak_rss": {"unit": "MiB", "before": 0.0, "after": 12.0, "delta": 12.0, "delta_percent": null}
+  },
+  "custom_metrics": {
+    "probes": {"before": 10, "after": 4, "delta": -6}
+  },
+  "changes": {"streams": 1, "files": 0, "custom_metrics": 1, "exit_codes": 0},
+  "warnings": {"capture_incomplete": false, "capture_settings_differ": false}
+}
+```
+
+- `before` and `after` describe the original runs, not the CLI check exit status.
+- Measurements use seconds and MiB. The absolute `delta` is after minus before;
+  `delta_percent` is 100 times the absolute delta divided by the before value.
+  Missing samples and undefined deltas are JSON `null`. If the before value is
+  zero, the absolute delta is still available, but the percentage is `null`.
+  Floating-point deltas outside the finite numeric range are also `null`.
+- Custom metrics retain their names and numeric values, with absolute deltas only.
+  A metric missing from either run has a `null` sample and delta.
+- Each count includes changed, added or removed entries of its kind; the exit
+  code count is zero or one. Capture warnings flag missing information or
+  different watch lists or metrics paths, so zero changes need not mean equality.
+
+The summary does not contain commands, file paths, captured contents, error
+messages or stream previews. Review custom metric names and values before
+sharing. Keep the summary outside watched directories. Only `.json` files are
+accepted, and an existing file is replaced only if it has the runDelta summary
+format marker and the supported schema version. Symbolic links are rejected.
+
 ## Storage and measurement limits
 
 runDelta stores SQLite history in `.rundelta/` under the current directory. The database includes command arguments, Git HEAD when available, output previews, watched file previews and custom metrics. A Git revision does not capture uncommitted changes. Only replay commands from trusted histories. Review reports before sharing them, as commands and output may contain private data.

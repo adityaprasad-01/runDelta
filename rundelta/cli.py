@@ -13,7 +13,7 @@ from pathlib import Path
 
 from .artifacts import snapshot, validate
 from .compare import changes, delta, measurements, value
-from .report import check_report_path, write_markdown, write_report
+from .report import check_json_path, check_report_path, write_json, write_markdown, write_report
 from .runner import execute
 from .store import History
 
@@ -49,6 +49,8 @@ def parse(args):
         sub.add_argument("--html", type=Path, help="write a standalone HTML report")
         sub.add_argument("--markdown", type=Path, metavar="PATH",
                          help="write a compact Markdown comparison to a .md file")
+        sub.add_argument("--json", type=Path, metavar="PATH",
+                         help="write a versioned JSON comparison to a .json file")
         sub.add_argument("--fail-on-change", action="store_true",
                          help="fail if output, files, metrics or exit status differ")
         sub.add_argument("--max-slowdown", type=float, metavar="PERCENT",
@@ -110,6 +112,9 @@ def show_diff(opts, before, after):
     if opts.markdown:
         write_markdown(opts.markdown, before, after, items)
         print(f"Summary: {opts.markdown}")
+    if opts.json:
+        write_json(opts.json, before, after, items)
+        print(f"JSON summary: {opts.json}")
     failed = False
     if opts.fail_on_change and (items or before["metrics"] != after["metrics"]):
         print("Check failed: results changed.", file=sys.stderr)
@@ -126,6 +131,8 @@ def dispatch(opts, db):
         check_report_path(opts.html)
     if getattr(opts, "markdown", None):
         check_report_path(opts.markdown, markdown=True)
+    if getattr(opts, "json", None):
+        check_json_path(opts.json)
     if opts.action == "history":
         show_history(db, opts.limit)
         return 0

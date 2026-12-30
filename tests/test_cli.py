@@ -1,4 +1,5 @@
 import io
+import json
 import os
 import sys
 import unittest
@@ -274,6 +275,118 @@ class CliTest(unittest.TestCase):
         output = self.invoke("diff", "1", "1", "--markdown", "link.md", code=2)
         self.assertIn("symbolic link", output)
         self.assertEqual(target.read_bytes(), original)
+
+    def test_json_comparison_and_privacy(self):
+        result = Path("private-file.txt")
+        result.write_text("private file contents", encoding="utf-8")
+        self.invoke("record", "--quiet", "--watch", str(result), *self.command)
+        result.unlink()
+        path = Path("results.json")
+        output = self.invoke("compare", "--quiet", "--json", str(path), "--fail-on-change",
+                             "--markdown", "summary.md", "--html", "report.html",
+                             "--", sys.executable, "-c", "print('private stdout sentinel')", code=1)
+        self.assertIn("Measurement", output)
+        self.assertIn("Check failed", output)
+        self.assertTrue(Path("summary.md").is_file())
+        self.assertTrue(Path("report.html").is_file())
+        raw = path.read_text(encoding="utf-8")
+        data = json.loads(raw)
+        self.assertEqual(data["format"], "rundelta-summary")
+        self.assertEqual(data["schema_version"], 1)
+        self.assertEqual(data["before"], {"run_id": 1, "exit_code": 0})
+        self.assertEqual(data["after"], {"run_id": 2, "exit_code": 0})
+        self.assertEqual(data["changes"], {"streams": 1, "files": 1,
+                                           "custom_metrics": 0, "exit_codes": 0})
+        for private in ("private stdout sentinel", "private file contents", str(result),
+                        "print('first')", sys.executable):
+            self.assertNotIn(private, raw)
+        self.invoke("diff", "1", "2", "--json", str(path))
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8")), data)
+        self.invoke("compare", "--quiet", "--json", str(path), "--fail-on-change",
+                    "--", sys.executable, "-c", "exit(7)", code=7)
+        failed = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(failed["after"], {"run_id": 3, "exit_code": 7})
+        self.assertEqual(failed["changes"]["exit_codes"], 1)
+
+    def test_json_numeric_measurements_and_custom_metrics(self):
+        self.invoke("record", "--quiet", *self.command)
+        with History() as db:
+            base = db.get(1)
+            before = dict(base, elapsed=2, cpu=None, peak=0,
+                          metrics={"probes": 10, "removed": 1, "Wall time": 50})
+            after = dict(base, elapsed=3, cpu=0.3, peak=12 * 1048576,
+                         metrics={"probes": 4, "added": 7, "Wall time": 50})
+            ids = [str(db.save(run)) for run in (before, after)]
+        path = Path("results.json")
+        self.invoke("diff", *ids, "--json", str(path), "--max-slowdown", "10", code=1)
+        data = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(data["measurements"], {
+            "wall_time": {"unit": "s", "before": 2, "after": 3,
+                          "delta": 1, "delta_percent": 50},
+            "cpu_time": {"unit": "s", "before": None, "after": 0.3,
+                         "delta": None, "delta_percent": None},
+            "peak_rss": {"unit": "MiB", "before": 0, "after": 12,
+                         "delta": 12, "delta_percent": None},
+        })
+        self.assertEqual(data["custom_metrics"], {
+            "probes": {"before": 10, "after": 4, "delta": -6},
+            "removed": {"before": 1, "after": None, "delta": None},
+            "added": {"before": None, "after": 7, "delta": None},
+            "Wall time": {"before": 50, "after": 50, "delta": 0},
+        })
+        self.assertEqual(data["changes"]["custom_metrics"], 3)
+
+    def test_json_capture_warnings_without_private_paths(self):
+        self.invoke("record", "--quiet", *self.command)
+        self.invoke("record", "--quiet", "--metrics", "secret-path.json", *self.command, code=2)
+        path = Path("results.json")
+        self.invoke("diff", "1", "2", "--json", str(path), code=2)
+        raw = path.read_text(encoding="utf-8")
+        self.assertEqual(json.loads(raw)["warnings"], {"capture_incomplete": True,
+                                                       "capture_settings_differ": True})
+        self.assertNotIn("secret-path.json", raw)
+        self.invoke("diff", "1", "1", "--json", str(path))
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["warnings"],
+                         {"capture_incomplete": False, "capture_settings_differ": False})
+
+    def test_json_preserves_unrelated_files_and_rejects_bad_extension(self):
+        self.invoke("record", "--quiet", *self.command)
+        path = Path("results.json")
+        for content in ('{"accuracy": 0.9}', "invalid JSON", "[]",
+                        '{"format": "rundelta-summary", "schema_version": 2}',
+                        '{"format": "rundelta-summary", "schema_version": true}'):
+            with self.subTest(content=content):
+                path.write_text(content, encoding="utf-8")
+                output = self.invoke("compare", "--quiet", "--json", str(path),
+                                     "--", sys.executable, "-c",
+                                     "from pathlib import Path; Path('ran').touch()", code=2)
+                self.assertIn("Refusing to overwrite", output)
+                self.assertEqual(path.read_text(encoding="utf-8"), content)
+                self.assertFalse(Path("ran").exists())
+        self.invoke("diff", "1", "1", "--json", "results.txt", code=2)
+        self.assertFalse(Path("results.txt").exists())
+
+    def test_json_refuses_symbolic_link(self):
+        self.invoke("record", "--quiet", *self.command)
+        self.invoke("diff", "1", "1", "--json", "generated.json")
+        target = Path("generated.json")
+        original = target.read_bytes()
+        try:
+            Path("link.json").symlink_to(target)
+        except OSError:
+            self.skipTest("symlink unavailable")
+        output = self.invoke("diff", "1", "1", "--json", "link.json", code=2)
+        self.assertIn("symbolic link", output)
+        self.assertEqual(target.read_bytes(), original)
+
+    def test_json_rechecks_path_after_command(self):
+        self.invoke("record", "--quiet", *self.command)
+        output = self.invoke("compare", "--quiet", "--json", "results.json",
+                             "--", sys.executable, "-c",
+                             "from pathlib import Path; Path('results.json').write_text('unrelated')",
+                             code=2)
+        self.assertIn("Refusing to overwrite", output)
+        self.assertEqual(Path("results.json").read_text(encoding="utf-8"), "unrelated")
 
     def test_metric_gate_and_timing(self):
         path = Path("metrics.json")
