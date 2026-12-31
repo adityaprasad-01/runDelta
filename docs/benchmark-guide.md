@@ -52,8 +52,11 @@ if the command or counts differ.
 This synthetic command persists a local counter and exits 7 on its third
 invocation. The first warmup sets the counter to 1, the first measured
 execution sets it to 2, and the second measured execution fails at 3.
+Choose the steps for your shell; do not run both in the same directory.
 
-```sh
+### Bash
+
+```bash
 rundelta benchmark --warmup 1 --runs 3 -- python -c "from pathlib import Path; import sys; p = Path('attempts.txt'); n = int(p.read_text()) + 1 if p.exists() else 1; p.write_text(str(n)); sys.exit(7 if n == 3 else 0)"
 ```
 
@@ -77,9 +80,43 @@ rundelta diff B1 B3
 echo $?
 ```
 
-The counter prints 3, history marks B3 incomplete with `1/3` samples and
-median `n/a`, and diff rejects the incomplete series with status 2.
-Partial samples are not a completed benchmark.
+### PowerShell 7.4 or later
+
+If PowerShell is configured to treat nonzero native exit codes as errors,
+the expected failures can stop a script before it reads the exit status.
+Use a script block for each expected failure and read `$LASTEXITCODE`
+immediately. The preference change is local to the block; errors from
+other commands are not suppressed.
+
+```powershell
+& {
+    $PSNativeCommandUseErrorActionPreference = $false
+    rundelta benchmark --warmup 1 --runs 3 -- python -c "from pathlib import Path; import sys; p = Path('attempts.txt'); n = int(p.read_text()) + 1 if p.exists() else 1; p.write_text(str(n)); sys.exit(7 if n == 3 else 0)"
+    $status = $LASTEXITCODE
+    if ($status -ne 7) { throw "Expected exit 7, got $status" }
+    $status
+}
+
+python -c "from pathlib import Path; print(Path('attempts.txt').read_text())"
+rundelta history --benchmarks --limit 3
+
+& {
+    $PSNativeCommandUseErrorActionPreference = $false
+    rundelta diff B1 B3
+    $status = $LASTEXITCODE
+    if ($status -ne 2) { throw "Expected exit 2, got $status" }
+    $status
+}
+```
+
+See Microsoft's [native command error preference](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_preference_variables#psnativecommanduseerroractionpreference)
+for why the preference is scoped this way.
+
+### Interpret the result and recover
+
+In either shell, the counter prints 3, history marks B3 incomplete with
+`1/3` samples and median `n/a`, and diff rejects the incomplete series with
+status 2. Partial samples are not a completed benchmark.
 
 Fix the failing command or start again with a command whose state is
 known. In this example, reuse the stateless calculation to recover
