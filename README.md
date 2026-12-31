@@ -261,7 +261,9 @@ median change and observed ranges, warning if commands or counts differ.
 They reject incomplete series, mixed run/benchmark IDs and report or
 comparison-check options (including `--json` and `--max-slowdown`).
 When the earlier median is zero, the change is an absolute time difference
-instead of a percentage. See the [benchmark design](docs/benchmarks.md).
+instead of a percentage. Follow the [benchmark walkthrough](docs/benchmark-guide.md)
+for safe examples, interpreting ranges and recovering from failures, or see
+the [benchmark design](docs/benchmarks.md).
 
 ## Storage and measurement limits
 
