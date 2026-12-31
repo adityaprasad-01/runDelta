@@ -8,6 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+from rundelta.benchmark import spread, statistics
 from rundelta.cli import main
 from rundelta.store import History
 
@@ -120,6 +121,83 @@ class BenchmarkTest(unittest.TestCase):
                     self.assertEqual(series["samples"], [])
                     self.assertEqual(series["failure"]["kind"], kind)
                     self.assertEqual(series["status"], code)
+
+    def test_interruptions_preserve_only_completed_measurements(self):
+        cases = [
+            ("warmup", [self.sample(9), KeyboardInterrupt()], [], 2),
+            ("measured", [self.sample(9), self.sample(8), self.sample(7),
+                          self.sample(0.25), KeyboardInterrupt()], [0.25], 5),
+        ]
+        for number, (phase, results, expected, attempts) in enumerate(cases, start=1):
+            with self.subTest(phase=phase):
+                with patch("rundelta.cli.execute", side_effect=results) as runner:
+                    output = self.invoke("benchmark", "--warmup", "3", "--runs", "3",
+                                         "--", *self.command, code=130)
+                    self.assertEqual(runner.call_count, attempts)
+                    for call in runner.call_args_list:
+                        self.assertEqual(call.args, (self.command,))
+                        self.assertEqual(call.kwargs, {"live": False})
+                self.assertIn(f"{phase.capitalize()} run 2 of 3 failed (Interrupted)", output)
+                self.assertIn(f"Stopped after {attempts} execution attempts", output)
+                self.assertIn(f"Saved B{number}  incomplete ({len(expected)} successful measurements)", output)
+                self.assertNotIn("median", output)
+                with History(read_only=True) as db:
+                    series = db.get_benchmark(number)
+                    self.assertEqual(series["argv"], self.command)
+                    self.assertEqual(series["warmup"], 3)
+                    self.assertEqual(series["runs"], 3)
+                    self.assertEqual(series["samples"], expected)
+                    self.assertEqual(series["status"], 130)
+                    self.assertEqual(series["failure"], {
+                        "phase": phase, "index": 2, "attempts": attempts,
+                        "kind": "interrupted", "error": "Interrupted",
+                    })
+                    self.assertEqual(list(db.list_runs()), [])
+                with self.assertRaisesRegex(ValueError, "Cannot summarize an incomplete"):
+                    statistics(series)
+                with self.assertRaisesRegex(ValueError, "Cannot summarize an incomplete"):
+                    spread(series)
+
+        with patch("rundelta.cli.execute", return_value=self.sample(1)) as runner:
+            self.invoke("benchmark", "--runs", "1", "--", *self.command)
+            runner.assert_called_once()
+        history = Path(".rundelta/history.sqlite3")
+        before = history.read_bytes()
+        with patch("rundelta.cli.execute") as runner:
+            for incomplete in ("B1", "B2"):
+                for left, right in ((incomplete, "B3"), ("B3", incomplete)):
+                    output = self.invoke("diff", left, right, code=2)
+                    self.assertIn("Cannot compare incomplete benchmark series", output)
+                    self.assertNotIn("Median wall time:", output)
+            runner.assert_not_called()
+        self.assertEqual(history.read_bytes(), before)
+
+    def test_zero_and_large_finite_timing_samples(self):
+        # Keep expected values independent of statistics.median and of real
+        # process timing. The single maximum finite value must survive JSON
+        # serialization, and the even large pair has a representable mean.
+        cases = [
+            ([0.0], (0.0, 0.0, 0.0), "spread n/a"),
+            ([sys.float_info.max], (sys.float_info.max,) * 3, "spread n/a"),
+            ([0.0, 4.0, 0.0, 2.0], (1.0, 0.0, 4.0), "min 0.000 s  max 4.000 s"),
+            ([1e100, 3e100], (2e100, 1e100, 3e100),
+             f"min {1e100:.3f} s  max {3e100:.3f} s"),
+        ]
+        for number, (samples, expected, expected_spread) in enumerate(cases, start=1):
+            with self.subTest(samples=samples):
+                with patch("rundelta.cli.execute",
+                           side_effect=[self.sample(value) for value in samples]) as runner:
+                    output = self.invoke("benchmark", "--runs", str(len(samples)),
+                                         "--", *self.command)
+                    self.assertEqual(runner.call_count, len(samples))
+                self.assertIn(f"Saved B{number}  median {expected[0]:.3f} s  {expected_spread}", output)
+                with History(read_only=True) as db:
+                    series = db.get_benchmark(number)
+                self.assertEqual(series["samples"], samples)
+                self.assertEqual(series["status"], 0)
+                self.assertIsNone(series["failure"])
+                self.assertEqual(statistics(series), expected)
+                self.assertEqual(spread(series), expected_spread)
 
     def test_saved_series_diff_is_read_only(self):
         with patch("rundelta.cli.execute", side_effect=[self.sample(0.12), self.sample(0.09),
